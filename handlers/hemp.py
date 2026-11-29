@@ -1,4 +1,5 @@
 import html
+import unicodedata
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -23,7 +24,9 @@ def _is_text_alias(*aliases: str):
     normalized_aliases = {alias.casefold() for alias in aliases}
 
     def matches(message: Message) -> bool:
-        text = (message.text or "").casefold().strip().rstrip("!?.")
+        text = unicodedata.normalize("NFKC", message.text or "").casefold().strip()
+        text = text.strip(".,!?;:…-—–'\"«»()[]{}")
+        text = " ".join(text.split())
         return text in normalized_aliases
 
     return matches
