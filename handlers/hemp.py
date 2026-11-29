@@ -61,7 +61,6 @@ async def cmd_hemp(message: Message):
     )
 
 
-@router.message(Command("collect"))
 async def cmd_collect_hemp(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, amount, notice, hemp = await collect_hemp(message.from_user.id)
@@ -74,7 +73,6 @@ async def cmd_collect_hemp(message: Message):
         await message.answer(f"⏳ {html.escape(notice)}", parse_mode="HTML")
 
 
-@router.message(Command("plant"))
 async def cmd_plant_hemp(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, notice, hemp = await plant_hemp(message.from_user.id)
@@ -84,7 +82,6 @@ async def cmd_plant_hemp(message: Message):
     )
 
 
-@router.message(Command("sell"))
 async def cmd_sell_hemp(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, leaves, coins, hemp = await sell_hemp(message.from_user.id)
@@ -97,7 +94,6 @@ async def cmd_sell_hemp(message: Message):
         await message.answer("🌿 В амбаре пока нет листьев для продажи.", parse_mode="HTML")
 
 
-@router.message(Command("craft", "joint", "скрутить", "скрутить_косяк"))
 async def cmd_craft_joint(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, notice, hemp = await craft_joint(message.from_user.id)
@@ -110,7 +106,6 @@ async def cmd_craft_joint(message: Message):
         await message.answer(f"🌿 {html.escape(notice)}", parse_mode="HTML")
 
 
-@router.message(Command("smoke", "smoke_joint", "дунуть"))
 async def cmd_smoke_joint(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, notice, hemp = await smoke_joint(message.from_user.id)
@@ -120,7 +115,6 @@ async def cmd_smoke_joint(message: Message):
     )
 
 
-@router.message(Command("bong", "smoke_bong", "покурить", "покурить_из_бонга"))
 async def cmd_smoke_bong(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, notice, hemp = await smoke_bong(message.from_user.id)
@@ -165,7 +159,6 @@ async def text_smoke_bong(message: Message):
     await cmd_smoke_bong(message)
 
 
-@router.message(Command("harvest"))
 async def cmd_harvest_hemp(message: Message):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
     success, amount, notice, hemp = await harvest_hemp(message.from_user.id)
