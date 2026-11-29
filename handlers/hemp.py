@@ -2,7 +2,7 @@ import html
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, Message
 
 from database import (
     collect_hemp,
@@ -18,6 +18,7 @@ from database import (
 
 router = Router()
 
+
 def _is_text_alias(*aliases: str):
     normalized_aliases = {alias.casefold() for alias in aliases}
 
@@ -28,24 +29,6 @@ def _is_text_alias(*aliases: str):
     return matches
 
 
-def hemp_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="🌿 Собрать", callback_data="hemp:collect"),
-            InlineKeyboardButton(text="🌱 Посадить", callback_data="hemp:plant")
-        ],
-        [
-            InlineKeyboardButton(text="🧺 Собрать урожай", callback_data="hemp:harvest"),
-            InlineKeyboardButton(text="💵 Продать всё", callback_data="hemp:sell")
-        ],
-        [
-            InlineKeyboardButton(text="🌿 Скрутить", callback_data="hemp:craft"),
-            InlineKeyboardButton(text="💨 Дунуть", callback_data="hemp:smoke"),
-            InlineKeyboardButton(text="💧 Бонг", callback_data="hemp:bong")
-        ]
-    ])
-
-
 def hemp_status(hemp: dict) -> str:
     active = hemp["active_plots"]
     plots = hemp["plots"]
@@ -53,7 +36,9 @@ def hemp_status(hemp: dict) -> str:
         f"🌿 У тебя: <b>{hemp['leaves']}</b>\n"
         f"🌱 Семян: <b>{hemp['seed_stock']}</b>\n"
         f"🚬 Косяков: <b>{hemp['joints']}</b>\n"
-        f"Грядки: <b>{active}/{plots}</b>"
+        f"Грядки: <b>{active}/{plots}</b>\n\n"
+        "Пиши в чат: <b>сбор</b>, <b>посадить</b>, <b>урожай</b>, "
+        "<b>продать</b>, <b>скрутить</b>, <b>хапнуть</b> или <b>хапнуть с бонга</b>."
     )
 
 
@@ -62,7 +47,6 @@ async def show_hemp(message: Message, user_id: int, username: str | None, full_n
     hemp = await get_or_create_hemp(user_id)
     await message.answer(
         hemp_status(hemp),
-        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
 
@@ -84,11 +68,10 @@ async def cmd_collect_hemp(message: Message):
     if success:
         await message.answer(
             f"🌿 Собрал коноплю\n+{amount} 🌿\nУ тебя: <b>{hemp['leaves']}</b>",
-            reply_markup=hemp_keyboard(),
             parse_mode="HTML"
         )
     else:
-        await message.answer(f"⏳ {html.escape(notice)}", reply_markup=hemp_keyboard(), parse_mode="HTML")
+        await message.answer(f"⏳ {html.escape(notice)}", parse_mode="HTML")
 
 
 @router.message(Command("plant"))
@@ -97,7 +80,6 @@ async def cmd_plant_hemp(message: Message):
     success, notice, hemp = await plant_hemp(message.from_user.id)
     await message.answer(
         "🌱 Посадил коноплю" if success else f"⏳ {html.escape(notice)}",
-        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
 
@@ -109,11 +91,10 @@ async def cmd_sell_hemp(message: Message):
     if success:
         await message.answer(
             f"💵 Продал {leaves} 🌿 за {coins} 🪙",
-            reply_markup=hemp_keyboard(),
             parse_mode="HTML"
         )
     else:
-        await message.answer("🌿 В амбаре пока нет листьев для продажи.", reply_markup=hemp_keyboard(), parse_mode="HTML")
+        await message.answer("🌿 В амбаре пока нет листьев для продажи.", parse_mode="HTML")
 
 
 @router.message(Command("craft", "joint", "скрутить", "скрутить_косяк"))
@@ -123,11 +104,10 @@ async def cmd_craft_joint(message: Message):
     if success:
         await message.answer(
             f"🚬 <b>{html.escape(notice)}</b>\nУ тебя косяков: <b>{hemp['joints']}</b>",
-            reply_markup=hemp_keyboard(),
             parse_mode="HTML"
         )
     else:
-        await message.answer(f"🌿 {html.escape(notice)}", reply_markup=hemp_keyboard(), parse_mode="HTML")
+        await message.answer(f"🌿 {html.escape(notice)}", parse_mode="HTML")
 
 
 @router.message(Command("smoke", "smoke_joint", "дунуть"))
@@ -136,7 +116,6 @@ async def cmd_smoke_joint(message: Message):
     success, notice, hemp = await smoke_joint(message.from_user.id)
     await message.answer(
         f"💨 {html.escape(notice)}" if success else f"⏳ {html.escape(notice)}",
-        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
 
@@ -147,19 +126,41 @@ async def cmd_smoke_bong(message: Message):
     success, notice, hemp = await smoke_bong(message.from_user.id)
     await message.answer(
         f"💧 {html.escape(notice)}" if success else f"🌿 {html.escape(notice)}",
-        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
 
-@router.message(_is_text_alias("сбор", "собрать"))
+
+@router.message(_is_text_alias("сбор", "собрать", "собрать коноплю"))
 async def text_collect_hemp(message: Message):
     await cmd_collect_hemp(message)
 
-@router.message(_is_text_alias("хапнуть"))
+
+@router.message(_is_text_alias("посадить", "посадить семя"))
+async def text_plant_hemp(message: Message):
+    await cmd_plant_hemp(message)
+
+
+@router.message(_is_text_alias("урожай", "собрать урожай"))
+async def text_harvest_hemp(message: Message):
+    await cmd_harvest_hemp(message)
+
+
+@router.message(_is_text_alias("продать", "продать всё", "продать все"))
+async def text_sell_hemp(message: Message):
+    await cmd_sell_hemp(message)
+
+
+@router.message(_is_text_alias("скрутить", "скрутить косяк"))
+async def text_craft_joint(message: Message):
+    await cmd_craft_joint(message)
+
+
+@router.message(_is_text_alias("хапнуть", "дунуть"))
 async def text_smoke_joint(message: Message):
     await cmd_smoke_joint(message)
 
-@router.message(_is_text_alias("хапнуть с бонга", "покурить с бонга"))
+
+@router.message(_is_text_alias("хапнуть с бонга", "покурить с бонга", "бонг"))
 async def text_smoke_bong(message: Message):
     await cmd_smoke_bong(message)
 
@@ -171,11 +172,10 @@ async def cmd_harvest_hemp(message: Message):
     if success:
         await message.answer(
             f"🧺 Собрал урожай\n+{amount} 🌿\nУ тебя: <b>{hemp['leaves']}</b>",
-            reply_markup=hemp_keyboard(),
             parse_mode="HTML"
         )
     else:
-        await message.answer(f"⏳ <b>{html.escape(notice)}</b>", reply_markup=hemp_keyboard(), parse_mode="HTML")
+        await message.answer(f"⏳ <b>{html.escape(notice)}</b>", parse_mode="HTML")
 
 
 @router.callback_query(F.data == "hemp")
@@ -196,7 +196,7 @@ async def cb_hemp_collect(callback: CallbackQuery):
         f"🌿 Собрал коноплю\n+{amount} 🌿\nУ тебя: <b>{hemp['leaves']}</b>"
         if success else f"⏳ <b>{html.escape(notice)}</b>"
     )
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Собрали!" if success else "Подожди немного.", show_alert=not success)
 
 
@@ -206,7 +206,7 @@ async def cb_hemp_plant(callback: CallbackQuery):
     text = (
         "🌱 Посадил коноплю" if success else f"⏳ <b>{html.escape(notice)}</b>"
     )
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Посажено!" if success else "Сделать не получилось.", show_alert=not success)
 
 
@@ -217,7 +217,7 @@ async def cb_hemp_harvest(callback: CallbackQuery):
         f"🧺 Собрал урожай\n+{amount} 🌿\nУ тебя: <b>{hemp['leaves']}</b>"
         if success else f"⏳ <b>{html.escape(notice)}</b>"
     )
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Урожай собран!" if success else "Пока рано.", show_alert=not success)
 
 
@@ -228,7 +228,7 @@ async def cb_hemp_sell(callback: CallbackQuery):
         text = f"💵 Продал {leaves} 🌿 за {coins} 🪙"
     else:
         text = "🌿 В амбаре пока нет листьев."
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Продано!" if success else "Нечего продавать.", show_alert=not success)
 
 
@@ -236,7 +236,7 @@ async def cb_hemp_sell(callback: CallbackQuery):
 async def cb_hemp_craft(callback: CallbackQuery):
     success, notice, hemp = await craft_joint(callback.from_user.id)
     text = f"🚬 {notice}" if success else f"🌿 {notice}"
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Косяк готов!" if success else "Не получилось.", show_alert=not success)
 
 
@@ -244,7 +244,7 @@ async def cb_hemp_craft(callback: CallbackQuery):
 async def cb_hemp_smoke(callback: CallbackQuery):
     success, notice, hemp = await smoke_joint(callback.from_user.id)
     text = f"💨 {notice}" if success else f"⏳ {notice}"
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Дунул!" if success else "Нельзя дунуть.", show_alert=not success)
 
 
@@ -252,7 +252,7 @@ async def cb_hemp_smoke(callback: CallbackQuery):
 async def cb_hemp_bong(callback: CallbackQuery):
     success, notice, hemp = await smoke_bong(callback.from_user.id)
     text = f"💧 {notice}" if success else f"🌿 {notice}"
-    await callback.message.edit_text(text, reply_markup=hemp_keyboard(), parse_mode="HTML")
+    await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer("Дунул из бонга!" if success else "Нет бонга.", show_alert=not success)
 
 
@@ -269,7 +269,6 @@ async def cb_hemp_top(callback: CallbackQuery):
         )
     await callback.message.edit_text(
         "🏆 <b>ТОП ФЕРМЕРОВ</b>\n\n" + ("\n".join(lines) if lines else "Пока нет фермеров."),
-        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
     await callback.answer()
