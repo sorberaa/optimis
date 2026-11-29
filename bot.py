@@ -79,6 +79,7 @@ async def set_bot_commands(bot: Bot):
         BotCommand(command="craft", description="🚬 Скрутить косяк"),
         BotCommand(command="smoke", description="💨 Дунуть косяк"),
         BotCommand(command="bong", description="💧 Покурить из бонга"),
+        BotCommand(command="words", description="🔤 Игра в слова"),
         BotCommand(command="bonus", description="🎁 Забрать ежедневный бонус"),
         BotCommand(command="top", description="🏆 Зал славы игроков"),
         BotCommand(command="admin", description="👑 Панель управления"),

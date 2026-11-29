@@ -18,6 +18,15 @@ from database import (
 
 router = Router()
 
+def _is_text_alias(*aliases: str):
+    normalized_aliases = {alias.casefold() for alias in aliases}
+
+    def matches(message: Message) -> bool:
+        text = (message.text or "").casefold().strip().rstrip("!?.")
+        return text in normalized_aliases
+
+    return matches
+
 
 def hemp_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -141,6 +150,18 @@ async def cmd_smoke_bong(message: Message):
         reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
+
+@router.message(_is_text_alias("сбор", "собрать"))
+async def text_collect_hemp(message: Message):
+    await cmd_collect_hemp(message)
+
+@router.message(_is_text_alias("хапнуть"))
+async def text_smoke_joint(message: Message):
+    await cmd_smoke_joint(message)
+
+@router.message(_is_text_alias("хапнуть с бонга", "покурить с бонга"))
+async def text_smoke_bong(message: Message):
+    await cmd_smoke_bong(message)
 
 
 @router.message(Command("harvest"))

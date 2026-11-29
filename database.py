@@ -170,6 +170,30 @@ async def init_db():
             )
         """)
         await db.execute("""
+            CREATE TABLE IF NOT EXISTS word_games (
+                chat_id INTEGER PRIMARY KEY,
+                target TEXT NOT NULL
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS word_game_guesses (
+                chat_id INTEGER NOT NULL,
+                word TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, word)
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS word_game_scores (
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                username TEXT,
+                full_name TEXT NOT NULL,
+                score INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (chat_id, user_id)
+            )
+        """)
+        await db.execute("""
             CREATE TABLE IF NOT EXISTS dragon_expedition_cooldowns (
                 user_id INTEGER NOT NULL,
                 expedition TEXT NOT NULL,
@@ -829,6 +853,76 @@ async def collect_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
         await db.commit()
         hemp.update({"leaves": hemp["leaves"] + amount, "xp": xp, "level": level, "last_collect": now.isoformat()})
         return True, amount, "Конопля собрана!", hemp
+
+async def start_word_game(chat_id: int, target: str) -> None:
+    """Запускает новый раунд и очищает найденные в этом чате слова."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await db.execute(
+            "INSERT OR REPLACE INTO word_games (chat_id, target) VALUES (?, ?)",
+            (chat_id, target)
+        )
+        await db.execute("DELETE FROM word_game_guesses WHERE chat_id = ?", (chat_id,))
+        await db.commit()
+
+async def get_word_game_target(chat_id: int) -> Optional[str]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT target FROM word_games WHERE chat_id = ?",
+            (chat_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            return row[0] if row else None
+
+async def submit_word_game_guess(
+    chat_id: int,
+    user_id: int,
+    username: Optional[str],
+    full_name: str,
+    word: str,
+    expected_target: str,
+) -> tuple[str, str, int]:
+    """Сохраняет найденное слово один раз за раунд и начисляет очки по длине."""
+    points = len(word)
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        async with db.execute(
+            "SELECT target FROM word_games WHERE chat_id = ?",
+            (chat_id,)
+        ) as cursor:
+            game = await cursor.fetchone()
+        if not game:
+            await db.rollback()
+            return "inactive", "", 0
+        if game[0] != expected_target:
+            await db.rollback()
+            return "changed", game[0], 0
+
+        try:
+            await db.execute(
+                "INSERT INTO word_game_guesses (chat_id, word, user_id) VALUES (?, ?, ?)",
+                (chat_id, word, user_id)
+            )
+        except aiosqlite.IntegrityError:
+            await db.rollback()
+            return "duplicate", game[0], 0
+
+        await db.execute(
+            """INSERT INTO word_game_scores (chat_id, user_id, username, full_name, score)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(chat_id, user_id) DO UPDATE SET
+                   username = excluded.username,
+                   full_name = excluded.full_name,
+                   score = word_game_scores.score + excluded.score""",
+            (chat_id, user_id, username, full_name, points)
+        )
+        async with db.execute(
+            "SELECT score FROM word_game_scores WHERE chat_id = ? AND user_id = ?",
+            (chat_id, user_id)
+        ) as cursor:
+            total_score = (await cursor.fetchone())[0]
+        await db.commit()
+        return "correct", game[0], total_score
 
 async def plant_hemp(user_id: int) -> tuple[bool, str, Dict[str, Any]]:
     """Посадка семян на свободные грядки."""

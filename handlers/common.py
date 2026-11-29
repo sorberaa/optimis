@@ -7,6 +7,28 @@ from config import SHOP_NAME
 
 router = Router()
 
+def help_text() -> str:
+    return (
+        f"📖 <b>Команды {SHOP_NAME}:</b>\n\n"
+        f"• <code>/game</code> или <code>/roulette</code> — рулетка; после заполнения мест стартует админ\n"
+        f"• <code>/list_game</code> — запустить игру по готовому списку\n"
+        f"• <code>/duel</code> — дуэль 1 на 1\n"
+        f"• <code>/words</code> или <code>/слова</code> — начать игру в слова в чате\n"
+        f"• <code>/hemp</code> — карточка коноплянки\n"
+        f"• <code>/collect</code> или слово <b>сбор</b> — собрать листья\n"
+        f"• <code>/plant</code> — посадить семя\n"
+        f"• <code>/harvest</code> — собрать созревший урожай\n"
+        f"• <code>/sell</code> — продать урожай\n"
+        f"• <code>/craft</code> — скрутить косяк за 3 листа\n"
+        f"• <code>/smoke</code> или слово <b>хапнуть</b> — использовать косяк\n"
+        f"• <code>/bong</code> или фраза <b>хапнуть с бонга</b> — игровое действие с купленным бонгом\n"
+        f"• Русские варианты: <code>/скрутить_косяк</code>, <code>/дунуть</code>, <code>/покурить_из_бонга</code>\n"
+        f"• <code>/shop</code> — магазин цифровых приколов\n"
+        f"• <code>/profile</code> — профиль и баланс\n"
+        f"• <code>/bonus</code> — забрать бонус дня\n"
+        f"• <code>/top</code> — топ игроков"
+    )
+
 @router.message(CommandStart())
 async def cmd_start(message: Message):
     user = await get_or_create_user(
@@ -26,39 +48,15 @@ async def cmd_start(message: Message):
 
 @router.message(Command("help"))
 async def cmd_help(message: Message):
-    text = (
-        f"📖 <b>Команды {SHOP_NAME}:</b>\n\n"
-        f"• <code>/game</code> или <code>/roulette</code> — рулетка; после заполнения мест стартует админ\n"
-        f"• <code>/list_game</code> — запустить игру по готовому списку\n"
-        f"• <code>/duel</code> — дуэль 1 на 1\n"
-        f"• <code>/hemp</code> — карточка коноплянки\n"
-        f"• <code>/collect</code> — собрать листья\n"
-        f"• <code>/plant</code> — посадить семя\n"
-        f"• <code>/harvest</code> — собрать созревший урожай\n"
-        f"• <code>/sell</code> — продать урожай\n"
-        f"• <code>/craft</code> — скрутить косяк за 3 листа\n"
-        f"• <code>/smoke</code> — дунуть скрученный косяк\n"
-        f"• <code>/bong</code> — покурить из купленного бонга за 2 листа\n"
-        f"• Русские варианты: <code>/скрутить_косяк</code>, <code>/дунуть</code>, <code>/покурить_из_бонга</code>\n"
-        f"• <code>/shop</code> — магазин цифровых приколов\n"
-        f"• <code>/profile</code> — профиль и баланс\n"
-        f"• <code>/bonus</code> — забрать бонус дня\n"
-        f"• <code>/top</code> — топ игроков"
-    )
-    await message.answer(text, parse_mode="HTML")
+    await message.answer(help_text(), parse_mode="HTML")
 
 @router.callback_query(F.data == "help")
 async def cb_help(callback: CallbackQuery):
-    text = (
-        f"📖 <b>Команды {SHOP_NAME}:</b>\n\n"
-        f"• <code>/game</code> или <code>/roulette</code> — рулетка; после заполнения мест стартует админ\n"
-        f"• <code>/list_game</code> — провести игру по готовому списку\n"
-        f"• <code>/duel</code> — дуэль 1 на 1 в чате\n"
-        f"• <code>/hemp</code> — карточка коноплянки\n"
-        f"• <code>/shop</code> — магазин цифровых приколов\n"
-        f"• <code>/bonus</code> — ежедневный бонус"
+    await callback.message.edit_text(
+        help_text(),
+        reply_markup=main_menu_keyboard(),
+        parse_mode="HTML"
     )
-    await callback.message.edit_text(text, reply_markup=main_menu_keyboard(), parse_mode="HTML")
     await callback.answer()
 
 @router.callback_query(F.data == "back_main")

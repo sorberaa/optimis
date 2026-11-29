@@ -99,6 +99,39 @@ class DatabaseOptimizationTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_word_game_scores_each_new_word_once_per_round(self):
+        async def run():
+            await database.init_db()
+            await database.start_word_game(-100, "КОМПЬЮТЕР")
+
+            first = await database.submit_word_game_guess(
+                -100, 501, "word_user", "Word User", "КОТ", "КОМПЬЮТЕР"
+            )
+            duplicate = await database.submit_word_game_guess(
+                -100, 502, "another_user", "Another User", "КОТ", "КОМПЬЮТЕР"
+            )
+            second = await database.submit_word_game_guess(
+                -100, 502, "another_user", "Another User", "ПОРТ", "КОМПЬЮТЕР"
+            )
+
+            self.assertEqual(first, ("correct", "КОМПЬЮТЕР", 3))
+            self.assertEqual(duplicate[0], "duplicate")
+            self.assertEqual(second, ("correct", "КОМПЬЮТЕР", 4))
+
+            await database.start_word_game(-100, "КОМПЬЮТЕР")
+            next_round = await database.submit_word_game_guess(
+                -100, 501, "word_user", "Word User", "КОТ", "КОМПЬЮТЕР"
+            )
+            self.assertEqual(next_round, ("correct", "КОМПЬЮТЕР", 6))
+
+            await database.start_word_game(-100, "КАЛЕНДАРЬ")
+            stale_guess = await database.submit_word_game_guess(
+                -100, 501, "word_user", "Word User", "КОТ", "КОМПЬЮТЕР"
+            )
+            self.assertEqual(stale_guess, ("changed", "КАЛЕНДАРЬ", 0))
+
+        asyncio.run(run())
+
     def test_hemp_shop_and_seed_pack(self):
         async def run():
             await database.init_db()
