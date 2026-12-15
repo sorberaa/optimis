@@ -7,7 +7,12 @@ from aiohttp import web
 from aiogram import BaseMiddleware, Bot, Dispatcher
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
-from aiogram.types import BotCommand, CallbackQuery, Message
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeAllGroupChats,
+    CallbackQuery,
+    Message,
+)
 
 from config import BOT_TOKEN, SHOP_NAME
 from database import init_db, is_account_banned
@@ -70,6 +75,7 @@ async def set_bot_commands(bot: Bot):
         BotCommand(command="roulette", description="🎰 Создать рулетку"),
         BotCommand(command="list_game", description="📋 Запустить игру по списку"),
         BotCommand(command="profile", description="👤 Мой профиль и баланс"),
+        BotCommand(command="casino", description="🎰 Играть в казино на ставку"),
         BotCommand(command="shop", description="🛍 Магазин Optimus Gang"),
         BotCommand(command="hemp", description="🌿 Коноплянка"),
         BotCommand(command="words", description="🔤 Игра в слова"),
@@ -79,6 +85,7 @@ async def set_bot_commands(bot: Bot):
         BotCommand(command="help", description="📖 Правила и справка")
     ]
     await bot.set_my_commands(commands)
+    await bot.set_my_commands(commands, scope=BotCommandScopeAllGroupChats())
 
 async def main():
     if not BOT_TOKEN:

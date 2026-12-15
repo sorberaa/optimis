@@ -13,6 +13,8 @@ def help_text() -> str:
         f"• <code>/game</code> или <code>/roulette</code> — рулетка; после заполнения мест стартует админ\n"
         f"• <code>/list_game</code> — запустить игру по готовому списку\n"
         f"• <code>/duel</code> — дуэль 1 на 1\n"
+        f"• <code>казино 100</code> или <code>/casino 100</code> — слот на ставку "
+        f"(линия: x2, джекпот 777: x10)\n"
         f"• <code>/words</code> или <code>/слова</code> — начать игру в слова в чате\n"
         f"• <code>/hemp</code> — карточка коноплянки\n"
         f"• Действия в чате: <b>сбор</b>, <b>посадить</b>, <b>урожай</b>, <b>продать</b>, "
@@ -21,6 +23,8 @@ def help_text() -> str:
         f"• <code>/profile</code> — профиль и баланс\n"
         f"• <code>/bonus</code> — забрать бонус дня\n"
         f"• <code>/top</code> — топ игроков"
+        f"\n\n💡 Для текстовых команд в группе отключите Group Privacy у бота "
+        f"в @BotFather (<code>/setprivacy</code> → Disable)."
     )
 
 @router.message(CommandStart())

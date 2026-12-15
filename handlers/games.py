@@ -1,8 +1,10 @@
 import asyncio
 import html
+import re
 import time
 from typing import Dict
 from aiogram import Router, F, Bot
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message, CallbackQuery
 from aiogram.filters import Command
 from config import SHOP_NAME
@@ -49,6 +51,7 @@ GAME_NAMES = {
 # Кулдаун на броски эмодзи в чате (секунды): user_id -> timestamp
 dice_cooldowns: Dict[int, float] = {}
 MAX_DICE_COOLDOWNS = 5000
+MAX_CASINO_BET = 2_147_483_647
 
 def get_game_emoji(game_type: str) -> str:
     return GAME_EMOJIS.get(game_type, "🎲")
@@ -111,6 +114,20 @@ def describe_roll(game_type: str, value: int) -> str:
         else:
             return f"🎰 <b>Комбинация:</b> {value}"
     return f"Результат: {value}"
+
+
+def casino_payout(value: int, bet: int) -> tuple[int, str]:
+    """Return the total winnings and description for a Telegram slot result."""
+    if value == 64:
+        return bet * 10, "ДЖЕКПОТ 777!"
+    if value in (1, 22, 43):
+        return bet * 2, "Выигрышная линия!"
+    return 0, "Не повезло!"
+
+
+def is_casino_text(message: Message) -> bool:
+    return bool(re.fullmatch(r"казино\s+\d+", (message.text or "").strip(), re.IGNORECASE))
+
 
 def evaluate_duel(game_type: str, val1: int, val2: int) -> int:
     """
@@ -532,6 +549,58 @@ async def cmd_duel(message: Message, bot: Bot):
         reply_markup=games_selection_keyboard(mode="duel"),
         parse_mode="HTML"
     )
+
+
+@router.message(Command("casino"))
+@router.message(is_casino_text)
+async def cmd_casino(message: Message, bot: Bot):
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdecimal() or len(parts[1]) > 10:
+        await message.reply("🎰 Укажи ставку: <code>казино 100</code> или <code>/casino 100</code>.")
+        return
+
+    bet = int(parts[1])
+    if bet < 1 or bet > MAX_CASINO_BET:
+        max_bet_text = f"{MAX_CASINO_BET:,}".replace(",", " ")
+        await message.reply(f"❌ Ставка должна быть от 1 до {max_bet_text} 🪙.")
+        return
+
+    user = await get_or_create_user(
+        message.from_user.id,
+        message.from_user.username,
+        message.from_user.full_name,
+    )
+    if user["balance"] < bet:
+        await message.reply(f"❌ Недостаточно монет. Баланс: {user['balance']} 🪙.")
+        return
+    if not await spend_balance(message.from_user.id, bet):
+        await message.reply("❌ Не удалось принять ставку. Проверь баланс и попробуй снова.")
+        return
+
+    try:
+        roll = await bot.send_dice(message.chat.id, emoji="🎰")
+    except TelegramAPIError:
+        await update_balance(message.from_user.id, bet)
+        raise
+
+    winnings, outcome = casino_payout(roll.dice.value, bet)
+    if winnings:
+        balance = await update_balance(message.from_user.id, winnings)
+        await message.reply(
+            f"🎰 {message.from_user.mention_html()}, {outcome}\n"
+            f"💰 Выигрыш: <b>{winnings}</b> 🪙 "
+            f"(чистая прибыль: +{winnings - bet} 🪙)\n"
+            f"Баланс: <code>{balance}</code> 🪙",
+            parse_mode="HTML",
+        )
+    else:
+        balance = await get_user(message.from_user.id)
+        await message.reply(
+            f"🎰 {message.from_user.mention_html()}, {outcome}\n"
+            f"Ставка <b>{bet}</b> 🪙 сгорела. Баланс: "
+            f"<code>{balance['balance'] if balance else 0}</code> 🪙",
+            parse_mode="HTML",
+        )
 
 
 # ==========================================
