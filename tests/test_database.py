@@ -156,6 +156,24 @@ class DatabaseOptimizationTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_new_shop_cosmetic_is_purchasable_and_equipped(self):
+        async def run():
+            await database.init_db()
+            await database.get_or_create_user(405, "collector", "Collector")
+            await database.set_account_balance(405, 1000)
+
+            items = await database.get_shop_items()
+            item = next(item for item in items if item["content"] == "🌃 [Ночной Неон]")
+            success, _, purchased = await database.buy_item(405, item["id"])
+
+            self.assertTrue(success)
+            self.assertEqual(purchased["price"], 320)
+            user = await database.get_user(405)
+            self.assertEqual(user["balance"], 680)
+            self.assertEqual(user["aura"], "🌃 [Ночной Неон]")
+
+        asyncio.run(run())
+
     def test_craft_and_smoke_economy(self):
         async def run():
             await database.init_db()
