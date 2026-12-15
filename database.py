@@ -241,6 +241,8 @@ async def init_db():
 
         # Товары в магазине: ТОЛЬКО виртуальные приколы внутри бота
         # Пересоздадим базовый ассортимент если пусто или устарело
+        fertilizer_description = "Увеличивает следующий урожай на 20%"
+        fertilizer_price = 5
         shop_catalog = [
             # Титулы и значки к нику
             ("🕶 [Блатной]", "Прикольный значок к нику в рулетках", 100, "badge", "🕶 [Блатной]"),
@@ -271,7 +273,7 @@ async def init_db():
 
             # Предметы и улучшения конопляной фермы
             ("🌱 Набор семян", "10 семян для посадки грядок", 25, "hemp_item", "seeds"),
-            ("🧪 Удобрение", "Повышает качество и цену следующего сбора урожая", 100, "hemp_item", "fertilizer"),
+            ("🧪 Удобрение", fertilizer_description, fertilizer_price, "hemp_item", "fertilizer"),
             ("🏠 Теплица", "Навсегда открывает дополнительную грядку, максимум 4", 300, "hemp_item", "greenhouse"),
             ("💧 Бонг", "Покурить за 2 листа вместо 3 у косяка", 250, "hemp_item", "bong")
         ]
@@ -291,6 +293,11 @@ async def init_db():
                    )""",
                 (title, desc, price, i_type, content, i_type, content)
             )
+        await db.execute(
+            """UPDATE shop_items SET description = ?, price = ?
+               WHERE item_type = 'hemp_item' AND content = 'fertilizer'""",
+            (fertilizer_description, fertilizer_price)
+        )
 
         # Синхронизация администраторов из .env ADMIN_IDS
         for admin_id in ADMIN_IDS:
@@ -820,7 +827,7 @@ async def get_or_create_hemp(user_id: int) -> Dict[str, Any]:
             return dict(await cursor.fetchone())
 
 async def collect_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
-    """Быстрый сбор листьев с коротким кулдауном против спама."""
+    """Collect leaves no more than once every 25 minutes."""
     import random
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
@@ -837,11 +844,11 @@ async def collect_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
         last_collect = hemp["last_collect"]
         if last_collect:
             try:
-                remaining = timedelta(seconds=30) - (now - datetime.fromisoformat(last_collect))
+                remaining = timedelta(minutes=25) - (now - datetime.fromisoformat(last_collect))
                 if remaining.total_seconds() > 0:
-                    seconds = max(1, int(remaining.total_seconds()))
+                    minutes = max(1, int((remaining.total_seconds() + 59) // 60))
                     await db.rollback()
-                    return False, 0, f"Следующий сбор через {seconds} сек.", hemp
+                    return False, 0, f"Следующий сбор через {minutes} мин.", hemp
             except Exception:
                 pass
 
@@ -995,14 +1002,14 @@ async def harvest_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
             await db.rollback()
             return False, 0, f"Урожай созревает ещё примерно {minutes} мин.", hemp
 
-        quality_gain = 0
+        fertilizer_used = False
         async with db.execute(
             "SELECT quantity FROM user_inventory WHERE user_id = ? AND item_key = 'fertilizer'",
             (user_id,)
         ) as cursor:
             fertilizer = await cursor.fetchone()
         if fertilizer and fertilizer[0] > 0:
-            quality_gain = 1
+            fertilizer_used = True
             await db.execute(
                 "UPDATE user_inventory SET quantity = quantity - 1 WHERE user_id = ? AND item_key = 'fertilizer'",
                 (user_id,)
@@ -1010,6 +1017,9 @@ async def harvest_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
 
         base_yield = 30 + hemp["level"] * 5
         amount = int(base_yield * hemp["active_plots"])
+        if fertilizer_used:
+            amount += amount // 5
+        quality_gain = int(fertilizer_used)
         quality = min(5, hemp["quality"] + quality_gain)
         xp = hemp["xp"] + 25 * hemp["active_plots"]
         level = hemp["level"]
@@ -1147,7 +1157,7 @@ async def smoke_bong(user_id: int) -> tuple[bool, str, Dict[str, Any]]:
         return True, "Дунул из бонга на 12 🪙.", hemp
 
 async def sell_hemp(user_id: int) -> tuple[bool, int, int, Dict[str, Any]]:
-    """Продажа всей собранной конопли по рыночной цене качества."""
+    """Sell all collected hemp at one coin per leaf."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
@@ -1163,8 +1173,7 @@ async def sell_hemp(user_id: int) -> tuple[bool, int, int, Dict[str, Any]]:
             await db.rollback()
             return False, 0, 0, hemp
 
-        price = 8 + (hemp["quality"] - 1) * 2
-        coins = leaves * price
+        coins = leaves
         await db.execute("UPDATE user_hemp SET leaves = 0 WHERE user_id = ?", (user_id,))
         await db.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (coins, user_id))
         await db.commit()

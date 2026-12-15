@@ -39,6 +39,7 @@ def hemp_status(hemp: dict) -> str:
         f"🌿 У тебя: <b>{hemp['leaves']}</b>\n"
         f"🌱 Семян: <b>{hemp['seed_stock']}</b>\n"
         f"🚬 Косяков: <b>{hemp['joints']}</b>\n"
+        f"🧪 Качество урожая: <b>{hemp['quality']}/5</b>\n"
         f"Грядки: <b>{active}/{plots}</b>\n\n"
         "Пиши в чат: <b>сбор</b>, <b>посадить</b>, <b>урожай</b>, "
         "<b>продать</b>, <b>скрутить</b>, <b>хапнуть</b> или <b>хапнуть с бонга</b>."
@@ -90,7 +91,7 @@ async def cmd_sell_hemp(message: Message):
     success, leaves, coins, hemp = await sell_hemp(message.from_user.id)
     if success:
         await message.answer(
-            f"💵 Продал {leaves} 🌿 за {coins} 🪙",
+            f"💵 Продал {leaves} 🌿 за {coins} 🪙 (1 🌿 = 1 🪙)",
             parse_mode="HTML"
         )
     else:

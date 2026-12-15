@@ -1,6 +1,7 @@
 import asyncio
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import database
@@ -92,10 +93,40 @@ class DatabaseOptimizationTests(unittest.TestCase):
             hemp = await database.get_or_create_hemp(401)
             self.assertGreater(hemp["leaves"], 0)
 
+            async with database.aiosqlite.connect(database.DB_PATH) as db:
+                await db.execute("UPDATE user_hemp SET quality = 5 WHERE user_id = ?", (401,))
+                await db.commit()
             sold = await database.sell_hemp(401)
             self.assertTrue(sold[0])
+            self.assertEqual(sold[2], sold[1])
             after_sale = await database.get_user(401)
-            self.assertGreater(after_sale["balance"], 500)
+            self.assertEqual(after_sale["balance"], 500 + sold[1])
+
+        asyncio.run(run())
+
+    def test_hemp_collect_has_25_minute_cooldown(self):
+        async def run():
+            await database.init_db()
+            await database.get_or_create_user(407, "collector", "Collector")
+
+            first = await database.collect_hemp(407)
+            self.assertTrue(first[0])
+            hemp = await database.get_or_create_hemp(407)
+            leaves_after_first = hemp["leaves"]
+
+            blocked = await database.collect_hemp(407)
+            self.assertFalse(blocked[0])
+            self.assertIn("25 мин.", blocked[2])
+            self.assertEqual(blocked[3]["leaves"], leaves_after_first)
+
+            async with database.aiosqlite.connect(database.DB_PATH) as db:
+                await db.execute(
+                    "UPDATE user_hemp SET last_collect = ? WHERE user_id = ?",
+                    ((datetime.now() - timedelta(minutes=25, seconds=1)).isoformat(), 407)
+                )
+                await db.commit()
+            available = await database.collect_hemp(407)
+            self.assertTrue(available[0])
 
         asyncio.run(run())
 
@@ -153,6 +184,36 @@ class DatabaseOptimizationTests(unittest.TestCase):
             self.assertTrue(success)
             hemp = await database.get_or_create_hemp(402)
             self.assertEqual(hemp["plots"], 2)
+
+        asyncio.run(run())
+
+    def test_fertilizer_boosts_harvest_yield_and_is_repriced(self):
+        async def run():
+            await database.init_db()
+            await database.get_or_create_user(406, "farmer", "Farmer")
+            await database.set_account_balance(406, 1000)
+
+            items = await database.get_shop_items()
+            fertilizer = next(item for item in items if item["content"] == "fertilizer")
+            self.assertEqual(fertilizer["price"], 5)
+            self.assertEqual(fertilizer["description"], "Увеличивает следующий урожай на 20%")
+            success, _, _ = await database.buy_item(406, fertilizer["id"])
+            self.assertTrue(success)
+
+            async with database.aiosqlite.connect(database.DB_PATH) as db:
+                await db.execute(
+                    """UPDATE user_hemp
+                       SET active_plots = 1, harvest_at = ?, level = 1, quality = 1
+                       WHERE user_id = ?""",
+                    ("2000-01-01T00:00:00", 406)
+                )
+                await db.commit()
+
+            harvested = await database.harvest_hemp(406)
+            self.assertTrue(harvested[0])
+            self.assertEqual(harvested[1], 42)
+            hemp = await database.get_or_create_hemp(406)
+            self.assertEqual(hemp["quality"], 2)
 
         asyncio.run(run())
 

@@ -1,3 +1,5 @@
+import html
+
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery
 from aiogram.filters import Command
@@ -13,34 +15,37 @@ from keyboards.inline import shop_keyboard, back_to_menu_keyboard
 
 router = Router()
 
+
+def shop_text(user: dict, items: list[dict]) -> str:
+    badge = user.get("badge") or ""
+    badge_str = f" | Ник: <b>{html.escape(badge)}</b>" if badge else ""
+    catalog = "\n".join(
+        f"• <b>{html.escape(item['title'])}</b> — "
+        f"{html.escape(item['description'])} "
+        f"(<code>{item['price']}</code> 🪙)"
+        for item in items
+    )
+    return (
+        f"🛍 <b>Магазин игровых приколов {html.escape(SHOP_NAME)}</b>\n\n"
+        f"💰 Баланс: <code>{user['balance']}</code> 🪙{badge_str}\n"
+        "Титулы, ауры, победные фразы и улучшения коноплянки:\n\n"
+        f"{catalog}\n\n"
+        "Выбери товар кнопкой ниже. Все товары виртуальные."
+    )
+
+
 @router.message(Command("shop"))
 async def cmd_shop(message: Message):
     user = await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
-    badge = user.get("badge") or ""
-    badge_str = f" | Ник: <b>{badge}</b>" if badge else ""
-
     items = await get_shop_items()
-    text = (
-        f"🛍 <b>Магазин игровых приколов {SHOP_NAME}</b>\n\n"
-        f"💰 Баланс: <code>{user['balance']}</code> 🪙{badge_str}\n"
-        "Цифровые штуки внутри бота: титулы, ауры, победные фразы и улучшения коноплянки. "
-        "Никаких физических товаров."
-    )
+    text = shop_text(user, items)
     await message.answer(text, reply_markup=shop_keyboard(items), parse_mode="HTML")
 
 @router.callback_query(F.data == "shop")
 async def cb_shop(callback: CallbackQuery):
     user = await get_or_create_user(callback.from_user.id, callback.from_user.username, callback.from_user.full_name)
-    badge = user.get("badge") or ""
-    badge_str = f" | Ник: <b>{badge}</b>" if badge else ""
-
     items = await get_shop_items()
-    text = (
-        f"🛍 <b>Магазин игровых приколов {SHOP_NAME}</b>\n\n"
-        f"💰 Баланс: <code>{user['balance']}</code> 🪙{badge_str}\n"
-        "Цифровые штуки внутри бота: титулы, ауры, победные фразы и улучшения коноплянки. "
-        "Никаких физических товаров."
-    )
+    text = shop_text(user, items)
     await callback.message.edit_text(text, reply_markup=shop_keyboard(items), parse_mode="HTML")
     await callback.answer()
 
