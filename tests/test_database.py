@@ -130,6 +130,34 @@ class DatabaseOptimizationTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_hemp_sell_supports_partial_amounts(self):
+        async def run():
+            await database.init_db()
+            await database.get_or_create_user(408, "seller", "Seller")
+            await database.set_account_balance(408, 100)
+            hemp = await database.get_or_create_hemp(408)
+            async with database.aiosqlite.connect(database.DB_PATH) as db:
+                await db.execute("UPDATE user_hemp SET leaves = 10, quality = 5 WHERE user_id = ?", (408,))
+                await db.commit()
+
+            partial = await database.sell_hemp(408, 4)
+            self.assertEqual(partial[:3], (True, 4, 4))
+            self.assertEqual(partial[3]["leaves"], 6)
+            user = await database.get_user(408)
+            self.assertEqual(user["balance"], 104)
+
+            too_many = await database.sell_hemp(408, 7)
+            self.assertFalse(too_many[0])
+            self.assertEqual(too_many[3]["leaves"], 6)
+            user = await database.get_user(408)
+            self.assertEqual(user["balance"], 104)
+
+            remaining = await database.sell_hemp(408)
+            self.assertEqual(remaining[:3], (True, 6, 6))
+            self.assertEqual(remaining[3]["leaves"], 0)
+
+        asyncio.run(run())
+
     def test_word_game_scores_each_new_word_once_per_round(self):
         async def run():
             await database.init_db()

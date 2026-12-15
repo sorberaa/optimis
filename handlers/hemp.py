@@ -1,4 +1,5 @@
 import html
+import re
 import unicodedata
 
 from aiogram import F, Router
@@ -19,6 +20,8 @@ from database import (
 
 router = Router()
 
+SELL_ALL_ALIASES = {"продать", "продать все", "продать всё"}
+
 
 def _is_text_alias(*aliases: str):
     normalized_aliases = {alias.casefold() for alias in aliases}
@@ -32,6 +35,21 @@ def _is_text_alias(*aliases: str):
     return matches
 
 
+def _sell_text_request(message: Message) -> tuple[bool, int | None]:
+    text = unicodedata.normalize("NFKC", message.text or "").casefold().strip()
+    text = " ".join(text.split())
+    if text in SELL_ALL_ALIASES:
+        return True, None
+
+    match = re.fullmatch(r"продать\s+(-?\d+)", text)
+    if not match:
+        return False, None
+    amount_text = match.group(1)
+    if len(amount_text.lstrip("-")) > 10:
+        return True, -1
+    return True, int(amount_text)
+
+
 def hemp_status(hemp: dict) -> str:
     active = hemp["active_plots"]
     plots = hemp["plots"]
@@ -42,7 +60,9 @@ def hemp_status(hemp: dict) -> str:
         f"🧪 Качество урожая: <b>{hemp['quality']}/5</b>\n"
         f"Грядки: <b>{active}/{plots}</b>\n\n"
         "Пиши в чат: <b>сбор</b>, <b>посадить</b>, <b>урожай</b>, "
-        "<b>продать</b>, <b>скрутить</b>, <b>хапнуть</b> или <b>хапнуть с бонга</b>."
+        "<b>продать [количество]</b>, <b>скрутить</b>, <b>хапнуть</b> "
+        "или <b>хапнуть с бонга</b>.\n"
+        "Продажа: <b>1 🌿 = 1 🪙</b>; без количества продаётся весь запас."
     )
 
 
@@ -86,13 +106,24 @@ async def cmd_plant_hemp(message: Message):
     )
 
 
-async def cmd_sell_hemp(message: Message):
+async def cmd_sell_hemp(message: Message, amount: int | None = None):
     await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
-    success, leaves, coins, hemp = await sell_hemp(message.from_user.id)
+    if amount is not None and not 1 <= amount <= 2_147_483_647:
+        await message.answer("Укажи положительное количество листьев для продажи.")
+        return
+
+    success, leaves, coins, hemp = await sell_hemp(message.from_user.id, amount)
     if success:
         await message.answer(
-            f"💵 Продал {leaves} 🌿 за {coins} 🪙 (1 🌿 = 1 🪙)",
+            f"🥷🏿 Продажа конопли\n"
+            f"Курс: 1 🌿 = 1 🪙\n"
+            f"Продано: {leaves} 🌿 за {coins} 🪙\n"
+            f"Осталось: {hemp['leaves']} 🌿",
             parse_mode="HTML"
+        )
+    elif amount is not None and hemp.get("leaves", 0) < amount:
+        await message.answer(
+            f"🌿 У тебя только {hemp.get('leaves', 0)} листьев, продать {amount} не получится."
         )
     else:
         await message.answer("🌿 В амбаре пока нет листьев для продажи.", parse_mode="HTML")
@@ -143,9 +174,10 @@ async def text_harvest_hemp(message: Message):
     await cmd_harvest_hemp(message)
 
 
-@router.message(_is_text_alias("продать", "продать всё", "продать все"))
+@router.message(lambda message: _sell_text_request(message)[0])
 async def text_sell_hemp(message: Message):
-    await cmd_sell_hemp(message)
+    _, amount = _sell_text_request(message)
+    await cmd_sell_hemp(message, amount)
 
 
 @router.message(_is_text_alias("скрутить", "скрутить косяк"))

@@ -1156,8 +1156,11 @@ async def smoke_bong(user_id: int) -> tuple[bool, str, Dict[str, Any]]:
         hemp["last_bong_smoke"] = now.isoformat()
         return True, "Дунул из бонга на 12 🪙.", hemp
 
-async def sell_hemp(user_id: int) -> tuple[bool, int, int, Dict[str, Any]]:
-    """Sell all collected hemp at one coin per leaf."""
+async def sell_hemp(
+    user_id: int,
+    amount: Optional[int] = None,
+) -> tuple[bool, int, int, Dict[str, Any]]:
+    """Sell a requested amount, or all collected hemp, at one coin per leaf."""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
@@ -1169,16 +1172,20 @@ async def sell_hemp(user_id: int) -> tuple[bool, int, int, Dict[str, Any]]:
 
         hemp = dict(row)
         leaves = hemp["leaves"]
-        if leaves <= 0:
+        if leaves <= 0 or (amount is not None and (amount <= 0 or amount > leaves)):
             await db.rollback()
             return False, 0, 0, hemp
 
-        coins = leaves
-        await db.execute("UPDATE user_hemp SET leaves = 0 WHERE user_id = ?", (user_id,))
+        sold_leaves = leaves if amount is None else amount
+        coins = sold_leaves
+        await db.execute(
+            "UPDATE user_hemp SET leaves = leaves - ? WHERE user_id = ?",
+            (sold_leaves, user_id)
+        )
         await db.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (coins, user_id))
         await db.commit()
-        hemp["leaves"] = 0
-        return True, leaves, coins, hemp
+        hemp["leaves"] -= sold_leaves
+        return True, sold_leaves, coins, hemp
 
 async def get_top_hemp(limit: int = 10) -> List[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as db:
