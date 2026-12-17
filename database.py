@@ -201,6 +201,12 @@ async def init_db():
                 PRIMARY KEY (user_id, expedition)
             )
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS casino_cooldowns (
+                user_id INTEGER PRIMARY KEY,
+                last_play TIMESTAMP NOT NULL
+            )
+        """)
 
         for col, col_def in [
             ("joints", "INTEGER DEFAULT 0"),
@@ -827,7 +833,7 @@ async def get_or_create_hemp(user_id: int) -> Dict[str, Any]:
             return dict(await cursor.fetchone())
 
 async def collect_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
-    """Collect leaves no more than once every 25 minutes."""
+    """Collect leaves every 25 minutes plus 5 minutes per active plot."""
     import random
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
@@ -844,7 +850,8 @@ async def collect_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
         last_collect = hemp["last_collect"]
         if last_collect:
             try:
-                remaining = timedelta(minutes=25) - (now - datetime.fromisoformat(last_collect))
+                cooldown = timedelta(minutes=25 + 5 * hemp["active_plots"])
+                remaining = cooldown - (now - datetime.fromisoformat(last_collect))
                 if remaining.total_seconds() > 0:
                     minutes = max(1, int((remaining.total_seconds() + 59) // 60))
                     await db.rollback()
@@ -866,6 +873,52 @@ async def collect_hemp(user_id: int) -> tuple[bool, int, str, Dict[str, Any]]:
         await db.commit()
         hemp.update({"leaves": hemp["leaves"] + amount, "xp": xp, "level": level, "last_collect": now.isoformat()})
         return True, amount, "Конопля собрана!", hemp
+
+async def reserve_casino_cooldown(user_id: int) -> tuple[bool, int, Optional[str]]:
+    """Atomically reserve a casino play; cooldown is 1 minute plus 5 per active plot."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        async with db.execute(
+            "SELECT active_plots FROM user_hemp WHERE user_id = ?",
+            (user_id,)
+        ) as cursor:
+            hemp = await cursor.fetchone()
+        active_plots = hemp["active_plots"] if hemp else 0
+        cooldown = timedelta(minutes=1 + 5 * active_plots)
+        now = datetime.now()
+
+        async with db.execute(
+            "SELECT last_play FROM casino_cooldowns WHERE user_id = ?",
+            (user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row:
+            remaining = cooldown - (now - datetime.fromisoformat(row["last_play"]))
+            if remaining.total_seconds() > 0:
+                minutes = max(1, int((remaining.total_seconds() + 59) // 60))
+                await db.rollback()
+                return False, minutes, None
+
+        reservation = now.isoformat()
+        await db.execute(
+            """INSERT INTO casino_cooldowns (user_id, last_play) VALUES (?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET last_play = excluded.last_play""",
+            (user_id, reservation)
+        )
+        await db.commit()
+        return True, 0, reservation
+
+async def release_casino_cooldown(user_id: int, reservation: Optional[str]) -> None:
+    """Release a casino cooldown reservation if it still belongs to this request."""
+    if reservation is None:
+        return
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "DELETE FROM casino_cooldowns WHERE user_id = ? AND last_play = ?",
+            (user_id, reservation)
+        )
+        await db.commit()
 
 async def start_word_game(chat_id: int, target: str) -> None:
     """Запускает новый раунд и очищает найденные в этом чате слова."""
@@ -1187,14 +1240,19 @@ async def sell_hemp(
         hemp["leaves"] -= sold_leaves
         return True, sold_leaves, coins, hemp
 
-async def get_top_hemp(limit: int = 10) -> List[Dict[str, Any]]:
+async def get_top_hemp(limit: int = 10, by: str = "level") -> List[Dict[str, Any]]:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
+        order_by = {
+            "level": "h.level DESC, h.xp DESC, h.leaves DESC",
+            "leaves": "h.leaves DESC, h.level DESC",
+            "bush": "h.plots DESC, h.active_plots DESC, h.quality DESC",
+        }.get(by, "h.level DESC, h.xp DESC, h.leaves DESC")
         async with db.execute(
             """SELECT h.*, u.username, u.full_name, u.nickname
                FROM user_hemp h
                JOIN users u ON u.user_id = h.user_id
-               ORDER BY h.level DESC, h.xp DESC, h.leaves DESC
+               ORDER BY """ + order_by + """
                LIMIT ?""",
             (limit,)
         ) as cursor:

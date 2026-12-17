@@ -9,6 +9,19 @@ from keyboards.inline import profile_keyboard, top_keyboard, back_to_menu_keyboa
 
 router = Router()
 
+
+@router.message(Command("balance", "bal"))
+async def cmd_balance(message: Message):
+    user = await get_or_create_user(
+        message.from_user.id,
+        message.from_user.username,
+        message.from_user.full_name
+    )
+    await message.answer(
+        f"💰 <b>Ваш баланс:</b> <code>{user['balance']}</code> 🪙",
+        parse_mode="HTML"
+    )
+
 @router.message(Command("profile", "me", "stats"))
 async def cmd_profile(message: Message):
     user = await get_or_create_user(message.from_user.id, message.from_user.username, message.from_user.full_name)

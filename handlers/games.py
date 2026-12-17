@@ -18,7 +18,9 @@ from database import (
     record_duel_result,
     update_balance,
     spend_balance,
-    get_user_decorations
+    get_user_decorations,
+    reserve_casino_cooldown,
+    release_casino_cooldown,
 )
 from keyboards.inline import (
     games_selection_keyboard,
@@ -111,6 +113,8 @@ def describe_roll(game_type: str, value: int) -> str:
             return "🎰🔥🔥 <b>ДЖЕКПОТ 777!</b>"
         elif value in (1, 22, 43):
             return f"🎰 <b>Выигрышная линия!</b> ({value})"
+        elif slot_match_count(value) == 2:
+            return f"🎰 <b>Два совпадения!</b> ({value})"
         else:
             return f"🎰 <b>Комбинация:</b> {value}"
     return f"Результат: {value}"
@@ -122,7 +126,18 @@ def casino_payout(value: int, bet: int) -> tuple[int, str]:
         return bet * 10, "ДЖЕКПОТ 777!"
     if value in (1, 22, 43):
         return bet * 2, "Выигрышная линия!"
+    if slot_match_count(value) == 2:
+        return bet * 3 // 2, "Два совпадения!"
     return 0, "Не повезло!"
+
+
+def slot_match_count(value: int) -> int:
+    """Return the largest matching-symbol count in a non-jackpot Telegram slot result."""
+    if not 1 <= value < 64:
+        return 0
+    encoded = value - 1
+    symbols = ((encoded >> 4) & 3, (encoded >> 2) & 3, encoded & 3)
+    return max(symbols.count(symbol) for symbol in symbols)
 
 
 def is_casino_text(message: Message) -> bool:
@@ -573,7 +588,12 @@ async def cmd_casino(message: Message, bot: Bot):
     if user["balance"] < bet:
         await message.reply(f"❌ Недостаточно монет. Баланс: {user['balance']} 🪙.")
         return
+    allowed, remaining_minutes, reservation = await reserve_casino_cooldown(message.from_user.id)
+    if not allowed:
+        await message.reply(f"⏳ До следующей игры в казино: {remaining_minutes} мин.")
+        return
     if not await spend_balance(message.from_user.id, bet):
+        await release_casino_cooldown(message.from_user.id, reservation)
         await message.reply("❌ Не удалось принять ставку. Проверь баланс и попробуй снова.")
         return
 
@@ -581,6 +601,7 @@ async def cmd_casino(message: Message, bot: Bot):
         roll = await bot.send_dice(message.chat.id, emoji="🎰")
     except TelegramAPIError:
         await update_balance(message.from_user.id, bet)
+        await release_casino_cooldown(message.from_user.id, reservation)
         raise
 
     winnings, outcome = casino_payout(roll.dice.value, bet)

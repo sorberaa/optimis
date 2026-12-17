@@ -130,6 +130,34 @@ class DatabaseOptimizationTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_hemp_and_casino_cooldowns_scale_with_active_plots(self):
+        async def run():
+            await database.init_db()
+            await database.get_or_create_user(409, "farmer", "Farmer")
+            await database.get_or_create_hemp(409)
+            async with database.aiosqlite.connect(database.DB_PATH) as db:
+                await db.execute(
+                    "UPDATE user_hemp SET active_plots = 2, last_collect = ? WHERE user_id = ?",
+                    (datetime.now().isoformat(), 409)
+                )
+                await db.commit()
+
+            collected = await database.collect_hemp(409)
+            self.assertFalse(collected[0])
+            self.assertIn("35 мин.", collected[2])
+
+            allowed, _, reservation = await database.reserve_casino_cooldown(409)
+            self.assertTrue(allowed)
+            blocked, remaining, _ = await database.reserve_casino_cooldown(409)
+            self.assertFalse(blocked)
+            self.assertEqual(remaining, 11)
+
+            await database.release_casino_cooldown(409, reservation)
+            allowed_again, _, _ = await database.reserve_casino_cooldown(409)
+            self.assertTrue(allowed_again)
+
+        asyncio.run(run())
+
     def test_hemp_sell_supports_partial_amounts(self):
         async def run():
             await database.init_db()

@@ -19,8 +19,12 @@ def help_text() -> str:
         f"• <code>/hemp</code> — карточка коноплянки\n"
         f"• Действия в чате: <b>сбор</b>, <b>посадить</b>, <b>урожай</b>, <b>продать</b>, "
         f"<b>скрутить</b>, <b>хапнуть</b>, <b>хапнуть с бонга</b>\n"
+        f"• Slash-действия: <code>/collect</code>, <code>/plant</code>, <code>/harvest</code>, "
+        f"<code>/sell</code>, <code>/craft</code>, <code>/smoke</code>, <code>/bong</code>\n"
+        f"• Топы: <code>/top_cannabis</code>, <code>/top_bush</code>, <code>/top_money</code>\n"
         f"• <code>/shop</code> — магазин цифровых приколов\n"
-        f"• <code>/profile</code> — профиль и баланс\n"
+        f"• <code>/profile</code> — профиль; <code>/balance</code> — быстрый баланс\n"
+        f"• <code>/menu</code> или <code>/premium</code> — главное меню и клуб фермеров\n"
         f"• <code>/bonus</code> — забрать бонус дня\n"
         f"• <code>/top</code> — топ игроков"
         f"\n\n💡 Для текстовых команд в группе отключите Group Privacy у бота "
@@ -43,6 +47,11 @@ async def cmd_start(message: Message):
         f"Выбирай действие ниже 👇"
     )
     await message.answer(text, reply_markup=main_menu_keyboard(), parse_mode="HTML")
+
+
+@router.message(Command("menu"))
+async def cmd_menu(message: Message):
+    await cmd_start(message)
 
 @router.message(Command("help"))
 async def cmd_help(message: Message):

@@ -139,3 +139,32 @@ def back_to_menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="back_main")]
     ])
+
+def hemp_keyboard() -> InlineKeyboardMarkup:
+    """Главная панель коноплянки с быстрыми действиями."""
+    buttons = [
+        [
+            InlineKeyboardButton(text="🌿 Собрать", callback_data="hemp:collect"),
+            InlineKeyboardButton(text="🌱 Посадить", callback_data="hemp:plant")
+        ],
+        [
+            InlineKeyboardButton(text="🧺 Урожай", callback_data="hemp:harvest"),
+            InlineKeyboardButton(text="💵 Продать всё", callback_data="hemp:sell")
+        ],
+        [
+            InlineKeyboardButton(text="🚬 Скрутить", callback_data="hemp:craft"),
+            InlineKeyboardButton(text="💨 Дунуть", callback_data="hemp:smoke")
+        ],
+        [
+            InlineKeyboardButton(text="💧 Бонг", callback_data="hemp:bong"),
+            InlineKeyboardButton(text="🏆 Топ", callback_data="hemp:top")
+        ],
+        [
+            InlineKeyboardButton(text="🛍 Магазин", callback_data="shop"),
+            InlineKeyboardButton(text="🔄 Обновить", callback_data="hemp")
+        ],
+        [
+            InlineKeyboardButton(text="⬅️ Главное меню", callback_data="back_main")
+        ]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=buttons)

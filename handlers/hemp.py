@@ -1,6 +1,7 @@
 import html
 import re
 import unicodedata
+from datetime import datetime, timedelta
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -16,7 +17,11 @@ from database import (
     sell_hemp,
     smoke_bong,
     smoke_joint,
+    get_top_hemp,
+    get_top_players,
+    get_user,
 )
+from keyboards.inline import hemp_keyboard
 
 router = Router()
 
@@ -53,16 +58,59 @@ def _sell_text_request(message: Message) -> tuple[bool, int | None]:
 def hemp_status(hemp: dict) -> str:
     active = hemp["active_plots"]
     plots = hemp["plots"]
+    level = hemp["level"]
+    xp = hemp["xp"]
+    xp_needed = level * 100
+    progress = min(10, int(xp / xp_needed * 10)) if xp_needed else 10
+    xp_bar = "▓" * progress + "░" * (10 - progress)
+
+    def remaining(value: str | None, cooldown_minutes: int) -> str:
+        if not value:
+            return "готово"
+        try:
+            finish = datetime.fromisoformat(value) + timedelta(minutes=cooldown_minutes)
+            left = finish - datetime.now()
+        except Exception:
+            return "готово"
+        if left.total_seconds() <= 0:
+            return "готово"
+        minutes = max(1, int((left.total_seconds() + 59) // 60))
+        if minutes >= 60:
+            hours, rest = divmod(minutes, 60)
+            return f"{hours} ч. {rest} мин."
+        return f"{minutes} мин."
+
+    collect_left = remaining(hemp["last_collect"], 25 + 5 * active)
+    harvest_left = "готово"
+    if hemp["harvest_at"]:
+        try:
+            left = datetime.fromisoformat(hemp["harvest_at"]) - datetime.now()
+            if left.total_seconds() > 0:
+                minutes = max(1, int((left.total_seconds() + 59) // 60))
+                harvest_left = f"{minutes} мин."
+        except Exception:
+            harvest_left = "готово"
+
+    joint_left = remaining(hemp["last_joint_smoke"], 5)
+    bong_left = remaining(hemp["last_bong_smoke"], 5)
+
     return (
-        f"🌿 У тебя: <b>{hemp['leaves']}</b>\n"
-        f"🌱 Семян: <b>{hemp['seed_stock']}</b>\n"
-        f"🚬 Косяков: <b>{hemp['joints']}</b>\n"
-        f"🧪 Качество урожая: <b>{hemp['quality']}/5</b>\n"
-        f"Грядки: <b>{active}/{plots}</b>\n\n"
-        "Пиши в чат: <b>сбор</b>, <b>посадить</b>, <b>урожай</b>, "
-        "<b>продать [количество]</b>, <b>скрутить</b>, <b>хапнуть</b> "
-        "или <b>хапнуть с бонга</b>.\n"
-        "Продажа: <b>1 🌿 = 1 🪙</b>; без количества продаётся весь запас."
+        "🌿 <b>МОЯ КОНОПЛЯНКА</b>\n"
+        "━━━━━━━━━━━━━━\n"
+        f"🏅 Уровень: <b>{level}</b>\n"
+        f"{xp_bar} <b>{xp}/{xp_needed} XP</b>\n\n"
+        f"🌿 Листья: <b>{hemp['leaves']}</b>\n"
+        f"🌱 Семена: <b>{hemp['seed_stock']}</b>\n"
+        f"🚬 Косяки: <b>{hemp['joints']}</b>\n"
+        f"🧪 Качество: <b>{hemp['quality']}/5</b>\n"
+        f"🪴 Грядки: <b>{active}/{plots}</b>\n\n"
+        "<b>Статус действий</b>\n"
+        f"🌿 Сбор: <b>{collect_left}</b>\n"
+        f"🧺 Урожай: <b>{harvest_left}</b>\n"
+        f"💨 Косяк: <b>{joint_left}</b>\n"
+        f"💧 Бонг: <b>{bong_left}</b>\n\n"
+        "Продажа: <b>1 🌿 = 1 🪙</b>\n"
+        "Выбирай действие кнопками ниже."
     )
 
 
@@ -71,6 +119,7 @@ async def show_hemp(message: Message, user_id: int, username: str | None, full_n
     hemp = await get_or_create_hemp(user_id)
     await message.answer(
         hemp_status(hemp),
+        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
 
@@ -82,6 +131,109 @@ async def cmd_hemp(message: Message):
         message.from_user.id,
         message.from_user.username,
         message.from_user.full_name
+    )
+
+
+@router.message(Command("collect", "сбор"))
+async def cmd_collect_command(message: Message):
+    await cmd_collect_hemp(message)
+
+
+@router.message(Command("plant", "посадить"))
+async def cmd_plant_command(message: Message):
+    await cmd_plant_hemp(message)
+
+
+@router.message(Command("harvest", "урожай"))
+async def cmd_harvest_command(message: Message):
+    await cmd_harvest_hemp(message)
+
+
+@router.message(Command("sell", "продать"))
+async def cmd_sell_command(message: Message):
+    parts = (message.text or "").split(maxsplit=1)
+    amount = None
+    if len(parts) == 2:
+        try:
+            amount = int(parts[1])
+        except ValueError:
+            await message.answer("Используй формат: <code>/sell 5</code> или <code>/sell</code>.", parse_mode="HTML")
+            return
+    await cmd_sell_hemp(message, amount)
+
+
+@router.message(Command("craft", "скрутить_косяк"))
+async def cmd_craft_command(message: Message):
+    await cmd_craft_joint(message)
+
+
+@router.message(Command("smoke", "дунуть"))
+async def cmd_smoke_command(message: Message):
+    await cmd_smoke_joint(message)
+
+
+@router.message(Command("bong", "покурить_из_бонга"))
+async def cmd_bong_command(message: Message):
+    await cmd_smoke_bong(message)
+
+
+def _top_name(row: dict) -> str:
+    name = row.get("nickname") or row.get("username") or row.get("full_name") or str(row["user_id"])
+    return html.escape(str(name))
+
+
+@router.message(Command("top_cannabis", "topbush"))
+async def cmd_top_cannabis(message: Message):
+    rows = await get_top_hemp(limit=10, by="leaves")
+    medals = ["🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."]
+    lines = [
+        f"{medals[i]} <b>{_top_name(row)}</b> — <b>{row['leaves']}</b> 🌿"
+        for i, row in enumerate(rows)
+    ]
+    await message.answer(
+        "🌿 <b>ТОП ПО КОНОПЛЕ</b>\n\n" + ("\n".join(lines) if lines else "Пока нет фермеров."),
+        parse_mode="HTML"
+    )
+
+
+@router.message(Command("top_bush"))
+async def cmd_top_bush(message: Message):
+    rows = await get_top_hemp(limit=10, by="bush")
+    medals = ["🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."]
+    lines = [
+        f"{medals[i]} <b>{_top_name(row)}</b> — грядки: {row['plots']}, ур. {row['level']}"
+        for i, row in enumerate(rows)
+    ]
+    await message.answer(
+        "🪴 <b>ТОП ПО КУСТАМ</b>\n\n" + ("\n".join(lines) if lines else "Пока нет фермеров."),
+        parse_mode="HTML"
+    )
+
+
+@router.message(Command("top_money"))
+async def cmd_top_money(message: Message):
+    rows = await get_top_players(limit=10, by="balance")
+    medals = ["🥇", "🥈", "🥉", "4.", "5.", "6.", "7.", "8.", "9.", "10."]
+    lines = [
+        f"{medals[i]} <b>{html.escape(str(row['display_name']))}</b> — <b>{row['balance']}</b> 🪙"
+        for i, row in enumerate(rows)
+    ]
+    await message.answer(
+        "💰 <b>ТОП ПО МОНЕТАМ</b>\n\n" + ("\n".join(lines) if lines else "Пока нет игроков."),
+        parse_mode="HTML"
+    )
+
+
+@router.message(Command("premium"))
+async def cmd_premium(message: Message):
+    await message.answer(
+        "👑 <b>FERMA CLUB</b>\n\n"
+        "Статус для активных фермеров с увеличенным комфортом:\n"
+        "• красивые титулы и ауры;\n"
+        "• приоритетные места в новых сезонных рейтингах;\n"
+        "• особые события и награды за серии действий.\n\n"
+        "Статус пока формируется по активности в боте.",
+        parse_mode="HTML"
     )
 
 
@@ -209,13 +361,23 @@ async def cmd_harvest_hemp(message: Message):
 
 @router.callback_query(F.data == "hemp")
 async def cb_hemp(callback: CallbackQuery):
-    await show_hemp(
-        callback.message,
-        callback.from_user.id,
-        callback.from_user.username,
-        callback.from_user.full_name
+    await get_or_create_user(callback.from_user.id, callback.from_user.username, callback.from_user.full_name)
+    hemp = await get_or_create_hemp(callback.from_user.id)
+    await callback.message.edit_text(
+        hemp_status(hemp),
+        reply_markup=hemp_keyboard(),
+        parse_mode="HTML"
     )
     await callback.answer()
+
+
+async def refresh_hemp_callback(callback: CallbackQuery, text: str) -> None:
+    hemp = await get_or_create_hemp(callback.from_user.id)
+    await callback.message.edit_text(
+        f"{text}\n\n{hemp_status(hemp)}",
+        reply_markup=hemp_keyboard(),
+        parse_mode="HTML"
+    )
 
 
 @router.callback_query(F.data == "hemp:collect")
@@ -225,7 +387,7 @@ async def cb_hemp_collect(callback: CallbackQuery):
         f"🌿 Собрал коноплю\n+{amount} 🌿\nУ тебя: <b>{hemp['leaves']}</b>"
         if success else f"⏳ <b>{html.escape(notice)}</b>"
     )
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Собрали!" if success else "Подожди немного.", show_alert=not success)
 
 
@@ -235,7 +397,7 @@ async def cb_hemp_plant(callback: CallbackQuery):
     text = (
         "🌱 Посадил коноплю" if success else f"⏳ <b>{html.escape(notice)}</b>"
     )
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Посажено!" if success else "Сделать не получилось.", show_alert=not success)
 
 
@@ -246,7 +408,7 @@ async def cb_hemp_harvest(callback: CallbackQuery):
         f"🧺 Собрал урожай\n+{amount} 🌿\nУ тебя: <b>{hemp['leaves']}</b>"
         if success else f"⏳ <b>{html.escape(notice)}</b>"
     )
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Урожай собран!" if success else "Пока рано.", show_alert=not success)
 
 
@@ -257,7 +419,7 @@ async def cb_hemp_sell(callback: CallbackQuery):
         text = f"💵 Продал {leaves} 🌿 за {coins} 🪙"
     else:
         text = "🌿 В амбаре пока нет листьев."
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Продано!" if success else "Нечего продавать.", show_alert=not success)
 
 
@@ -265,7 +427,7 @@ async def cb_hemp_sell(callback: CallbackQuery):
 async def cb_hemp_craft(callback: CallbackQuery):
     success, notice, hemp = await craft_joint(callback.from_user.id)
     text = f"🚬 {notice}" if success else f"🌿 {notice}"
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Косяк готов!" if success else "Не получилось.", show_alert=not success)
 
 
@@ -273,7 +435,7 @@ async def cb_hemp_craft(callback: CallbackQuery):
 async def cb_hemp_smoke(callback: CallbackQuery):
     success, notice, hemp = await smoke_joint(callback.from_user.id)
     text = f"💨 {notice}" if success else f"⏳ {notice}"
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Дунул!" if success else "Нельзя дунуть.", show_alert=not success)
 
 
@@ -281,7 +443,7 @@ async def cb_hemp_smoke(callback: CallbackQuery):
 async def cb_hemp_bong(callback: CallbackQuery):
     success, notice, hemp = await smoke_bong(callback.from_user.id)
     text = f"💧 {notice}" if success else f"🌿 {notice}"
-    await callback.message.edit_text(text, parse_mode="HTML")
+    await refresh_hemp_callback(callback, text)
     await callback.answer("Дунул из бонга!" if success else "Нет бонга.", show_alert=not success)
 
 
@@ -298,6 +460,7 @@ async def cb_hemp_top(callback: CallbackQuery):
         )
     await callback.message.edit_text(
         "🏆 <b>ТОП ФЕРМЕРОВ</b>\n\n" + ("\n".join(lines) if lines else "Пока нет фермеров."),
+        reply_markup=hemp_keyboard(),
         parse_mode="HTML"
     )
     await callback.answer()

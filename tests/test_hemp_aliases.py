@@ -1,10 +1,29 @@
 import unittest
 from types import SimpleNamespace
 
-from handlers.hemp import _is_text_alias, _sell_text_request, router as hemp_router
+from handlers.hemp import _is_text_alias, _sell_text_request, hemp_status, router as hemp_router
 
 
 class HempChatAliasTests(unittest.IsolatedAsyncioTestCase):
+    def test_hemp_status_contains_upgrade_and_timers(self):
+        status = hemp_status({
+            "active_plots": 2,
+            "plots": 4,
+            "level": 3,
+            "xp": 150,
+            "leaves": 12,
+            "seed_stock": 5,
+            "joints": 1,
+            "quality": 4,
+            "last_collect": None,
+            "harvest_at": None,
+            "last_joint_smoke": None,
+            "last_bong_smoke": None,
+        })
+        self.assertIn("МОЯ КОНОПЛЯНКА", status)
+        self.assertIn("Статус действий", status)
+        self.assertIn("150/300 XP", status)
+
     def test_actions_match_plain_chat_words(self):
         aliases = (
             "сбор",

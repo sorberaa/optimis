@@ -10,6 +10,8 @@ class CasinoTests(unittest.IsolatedAsyncioTestCase):
         for value in (1, 22, 43):
             with self.subTest(value=value):
                 self.assertEqual(casino_payout(value, 100), (200, "Выигрышная линия!"))
+        self.assertEqual(casino_payout(6, 100), (150, "Два совпадения!"))
+        self.assertEqual(casino_payout(6, 101), (151, "Два совпадения!"))
         self.assertEqual(casino_payout(12, 100), (0, "Не повезло!"))
 
     def test_plain_text_casino_command_is_recognized(self):
